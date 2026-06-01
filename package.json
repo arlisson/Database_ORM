@@ -1,0 +1,24 @@
+{
+  "name": "database_orm",
+  "version": "1.0.0",
+  "description": "",
+  "keywords": [],
+  "homepage": "https://github.com/arlisson/Database_ORM#readme",
+  "bugs": {
+    "url": "https://github.com/arlisson/Database_ORM/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arlisson/Database_ORM.git"
+  },
+  "license": "ISC",
+  "author": "arlisson",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "sqlite3": "^6.0.1"
+  }
+}
