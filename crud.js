@@ -1,170 +1,102 @@
-const defaultModels = require('./models');
+import db from "./database.js";
 
-function createCrud(db, models = defaultModels) {
-  const database = db || require('./database');
-
-  function getModel(entidade) {
-    const model = models[entidade];
-
-    if (!model) {
-      throw new Error(`Entidade nao permitida: ${entidade}`);
-    }
-
-    return model;
+function validarIdentificador(nome) {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(nome)) {
+    throw new Error(`Identificador SQL invalido: ${nome}`);
   }
 
-  function quoteIdentifier(identifier) {
-    return `"${identifier.replace(/"/g, '""')}"`;
-  }
-
-  function validateFields(model, dados, permission) {
-    const campos = Object.keys(dados);
-
-    if (campos.length === 0) {
-      throw new Error('Nenhum campo informado');
-    }
-
-    return campos.map((campo) => {
-      const field = model.fields[campo];
-
-      if (!field) {
-        throw new Error(`Campo inexistente: ${campo}`);
-      }
-
-      if (!field[permission]) {
-        throw new Error(`Campo nao permitido: ${campo}`);
-      }
-
-      return {
-        name: campo,
-        column: field.column,
-        value: dados[campo],
-      };
-    });
-  }
-
-  function validateFilters(model, filtros) {
-    return Object.keys(filtros).map((campo) => {
-      const field = model.fields[campo];
-
-      if (!field) {
-        throw new Error(`Campo inexistente: ${campo}`);
-      }
-
-      if (!field.filterable) {
-        throw new Error(`Campo nao permitido para filtro: ${campo}`);
-      }
-
-      return {
-        column: field.column,
-        value: filtros[campo],
-      };
-    });
-  }
-
-  function run(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      database.run(sql, params, function onRun(error) {
-        if (error) {
-          reject(error);
-          return;
-        }
-
-        resolve({
-          id: this.lastID,
-          changes: this.changes,
-        });
-      });
-    });
-  }
-
-  function all(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      database.all(sql, params, (error, rows) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-
-        resolve(rows);
-      });
-    });
-  }
-
-  async function inserir(entidade, dados) {
-    const model = getModel(entidade);
-    const fields = validateFields(model, dados, 'insertable');
-    const table = quoteIdentifier(model.table);
-    const columns = fields.map((field) => quoteIdentifier(field.column)).join(', ');
-    const placeholders = fields.map(() => '?').join(', ');
-    const values = fields.map((field) => field.value);
-    const sql = `INSERT INTO ${table} (${columns}) VALUES (${placeholders})`;
-
-    return run(sql, values);
-  }
-
-  async function listar(entidade, filtros = {}) {
-    const model = getModel(entidade);
-    const filters = validateFilters(model, filtros);
-    const table = quoteIdentifier(model.table);
-    const columns = Object.values(model.fields)
-      .filter((field) => field.selectable)
-      .map((field) => quoteIdentifier(field.column))
-      .join(', ');
-
-    const where = filters.length
-      ? ` WHERE ${filters.map((field) => `${quoteIdentifier(field.column)} = ?`).join(' AND ')}`
-      : '';
-
-    const values = filters.map((field) => field.value);
-    const sql = `SELECT ${columns} FROM ${table}${where}`;
-
-    return all(sql, values);
-  }
-
-  async function editar(entidade, id, dados) {
-    const model = getModel(entidade);
-    const fields = validateFields(model, dados, 'updateable');
-    const table = quoteIdentifier(model.table);
-    const primaryKey = quoteIdentifier(model.fields[model.primaryKey].column);
-    const sets = fields.map((field) => `${quoteIdentifier(field.column)} = ?`).join(', ');
-    const values = fields.map((field) => field.value);
-    const sql = `UPDATE ${table} SET ${sets} WHERE ${primaryKey} = ?`;
-
-    return run(sql, [...values, id]);
-  }
-
-  async function excluir(entidade, id) {
-    const model = getModel(entidade);
-    const table = quoteIdentifier(model.table);
-    const primaryKey = quoteIdentifier(model.fields[model.primaryKey].column);
-    const sql = `DELETE FROM ${table} WHERE ${primaryKey} = ?`;
-
-    return run(sql, [id]);
-  }
-
-  return {
-    inserir,
-    listar,
-    editar,
-    excluir,
-  };
+  return nome;
 }
 
-let defaultCrud;
+function executarSelect(sql, parametros = []) {
+  return new Promise((resolve, reject) => {
+    db.all(sql, parametros, (error, rows) => {
+      if (error) {
+        reject(error);
+        return;
+      }
 
-function getDefaultCrud() {
-  if (!defaultCrud) {
-    defaultCrud = createCrud();
-  }
-
-  return defaultCrud;
+      resolve(rows);
+    });
+  });
 }
 
-module.exports = {
-  inserir: (...args) => getDefaultCrud().inserir(...args),
-  listar: (...args) => getDefaultCrud().listar(...args),
-  editar: (...args) => getDefaultCrud().editar(...args),
-  excluir: (...args) => getDefaultCrud().excluir(...args),
-  createCrud,
-};
+export function inserir(tabela, dados) {
+  tabela = validarIdentificador(tabela);
+
+  const colunas = Object.keys(dados).map(validarIdentificador);
+  const placeholders = colunas.map(() => "?").join(", ");
+  const valores = Object.values(dados);
+
+  const sql = `INSERT INTO ${tabela} (${colunas.join(", ")}) VALUES (${placeholders})`;
+  console.log(sql);
+
+
+  db.run(sql, valores, function (error) {
+    if (error) {
+      console.error("Erro ao inserir dados:", error.message);
+    } else {
+      console.log(`Dados inseridos com sucesso. ID: ${this.lastID}`);
+      return this.lastID;
+    }
+  });
+}
+
+export async function selecionarTabelas() {
+  const sql = `
+    SELECT name
+    FROM sqlite_master
+    WHERE type = 'table'
+      AND name NOT LIKE 'sqlite_%'
+    ORDER BY name
+  `;
+
+  try {
+    const rows = await executarSelect(sql);
+    const tabelas = {};
+
+    for (const row of rows) {
+      const tabela = validarIdentificador(row.name);
+      const colunas = await executarSelect(`PRAGMA table_info(${tabela})`);
+
+      tabelas[tabela] = colunas.map((coluna) => coluna.name);
+    }
+
+    console.log(tabelas);
+    return tabelas;
+  } catch (error) {
+    console.error("Erro ao selecionar tabelas:", error.message);
+    return null;
+  }
+}
+
+export function selecionar({tabela=null, one = false, id = null}) {
+  tabela = validarIdentificador(tabela);
+  let sql = `SELECT * FROM ${tabela}`;
+  const parametros = [];
+
+  if (id !== null) {
+    sql += ` WHERE id = ?`;
+    parametros.push(id);
+  }
+
+  db.all(sql, parametros, (error, rows) => {
+    if (error) {
+      console.error("Erro ao selecionar dados:", error.message);
+      return null;
+    } else {
+      if (one) {
+        console.log(rows[0]);
+        return rows[0];
+      } else {
+        console.log(rows);
+        return rows;
+      }
+    }
+  });
+
+}
+
+
+
+ 
